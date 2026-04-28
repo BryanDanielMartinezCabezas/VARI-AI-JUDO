@@ -1,0 +1,51 @@
+# ── Modelos (demasiado grandes para git) ─────────────────────────────────────
+models/
+*.pth
+*.pt
+*.onnx
+*.bin
+
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+.env
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+backend/tmp/
+
+# ── Node / Electron ───────────────────────────────────────────────────────────
+node_modules/
+operador-app/out/
+operador-app/dist/
+operador-app/.vite/
+
+# ── LosslessCut: solo conservamos ffmpeg/ffprobe y los JSON de locales ───────
+Referencias/LossesCut/LosslessCut.exe
+Referencias/LossesCut/LosslessCut-win-x64.7z
+Referencias/LossesCut/resources/app.asar
+Referencias/LossesCut/resources/app_extracted/
+Referencias/LossesCut/resources/*.dll
+Referencias/LossesCut/locales/
+Referencias/LossesCut/*.pak
+Referencias/LossesCut/*.dat
+Referencias/LossesCut/*.dll
+# repo clonado de referencia (demasiado grande, solo se usa localmente)
+Referencias/lossless-cut-src/
+
+# ── Archivos del sistema ──────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Clips temporales ──────────────────────────────────────────────────────────
+tmp/
+*.tmp.mp4
+
+# ── Logs ──────────────────────────────────────────────────────────────────────
+*.log
