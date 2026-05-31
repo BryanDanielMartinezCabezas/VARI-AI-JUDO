@@ -1,12 +1,20 @@
+# ── Servidor ──────────────────────────────────────────────────────────────────
 fastapi==0.115.0
 uvicorn[standard]==0.30.6
 python-multipart==0.0.9
-torch>=2.0.0
-torchvision>=0.15.0
-ultralytics>=8.0.0
-rfdetr>=1.4.0
+
+# ── Deep Learning (instalar PyTorch por separado con el script setup_env.bat)
+# torch y torchvision NO se listan aqui — se instalan con el indice de CUDA
 transformers>=4.40.0
+accelerate>=0.27.0          # requerido internamente por transformers/VideoMAE
+
+# ── Vision / Deteccion ────────────────────────────────────────────────────────
+rfdetr>=1.4.0
+supervision>=0.21.0         # requerido por rfdetr para las detecciones
+ultralytics>=8.0.0          # YOLOv8m-pose
 opencv-python>=4.9.0
-numpy>=1.24.0
 Pillow>=10.0.0
-ffmpeg-python>=0.2.0
+
+# ── Numerica ──────────────────────────────────────────────────────────────────
+numpy>=1.24.0
+matplotlib>=3.8.0

@@ -90,6 +90,8 @@ async def inferencia(
             "clase": result.clase,
             "confianza": round(result.confianza, 4),
             "uke": result.uke,
+            "maniqui_png": result.maniqui_png,
+            "annotated_clip_path": result.annotated_clip_path,
             "logs": result.logs,
         }
 

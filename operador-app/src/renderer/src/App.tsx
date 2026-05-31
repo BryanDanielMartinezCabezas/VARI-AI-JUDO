@@ -1,11 +1,36 @@
 import { useCallback, useRef, useState } from 'react'
 import useVideo from './hooks/useVideo'
 import useKeyboard from './hooks/useKeyboard'
+import { playProcessing, stopProcessing, playVerdict } from './hooks/useSounds'
 import './App.css'
 
-type AppState = 'idle' | 'loaded' | 'marked' | 'cutting' | 'looping'
+type AppState = 'idle' | 'loaded' | 'marked' | 'cutting' | 'looping' | 'reviewing' | 'result'
+
+interface InferenceResult {
+  clase: string
+  confianza: number
+  uke: string
+  maniqui_png?: string
+  annotated_clip_path?: string
+}
 
 const SEEK_STEP = 5
+
+const CLASE_COLOR: Record<string, string> = {
+  Ippon:           '#e63946',
+  Waza_ari:        '#2a9d8f',
+  'Waza-ari':      '#2a9d8f',
+  Sin_Puntuacion:  '#888888',
+  'Sin Puntuacion':'#888888',
+}
+
+const CLASE_LABEL: Record<string, string> = {
+  Ippon:           'IPPON',
+  Waza_ari:        'WAZA-ARI',
+  'Waza-ari':      'WAZA-ARI',
+  Sin_Puntuacion:  'SIN PUNTUACIÓN',
+  'Sin Puntuacion':'SIN PUNTUACIÓN',
+}
 
 function formatTime(secs: number): string {
   const m = Math.floor(secs / 60).toString().padStart(2, '0')
@@ -13,30 +38,30 @@ function formatTime(secs: number): string {
   return `${m}:${s}`
 }
 
-// Convierte ruta Windows a file URL válida (maneja espacios y backslashes)
 function toFileUrl(filePath: string): string {
   const normalized = filePath.replace(/\\/g, '/')
   const parts = normalized.split('/')
   const encoded = parts.map((seg, i) =>
-    // No encodear la letra de unidad ej. "D:"
     i === 0 && /^[A-Za-z]:$/.test(seg) ? seg : encodeURIComponent(seg)
   ).join('/')
   return `file:///${encoded}`
 }
 
 export default function App() {
-  const [appState, setAppState]   = useState<AppState>('idle')
-  const [filePath, setFilePath]   = useState<string | null>(null)
-  const [markIn, setMarkIn]       = useState<number | null>(null)
-  const [markOut, setMarkOut]     = useState<number | null>(null)
+  const [appState, setAppState]     = useState<AppState>('idle')
+  const [filePath, setFilePath]     = useState<string | null>(null)
+  const [markIn, setMarkIn]         = useState<number | null>(null)
+  const [markOut, setMarkOut]       = useState<number | null>(null)
   const [loopSrc, setLoopSrc]       = useState<string | null>(null)
+  const [clipRawPath, setClipRawPath] = useState<string | null>(null)
   const [errorMsg, setErrorMsg]     = useState<string | null>(null)
-  const [liveTime, setLiveTime]     = useState<number>(0)  // posición del video en vivo
+  const [liveTime, setLiveTime]     = useState<number>(0)
+  const [resultado, setResultado]   = useState<InferenceResult | null>(null)
   const liveVideoRef                = useRef<HTMLVideoElement>(null)
 
   const { videoRef, currentTime, duration, seekAbs, seekRel, togglePlay, videoProps } = useVideo()
 
-  // ── Cargar video ────────────────────────────────────────────────────────────
+  // ── Cargar video ─────────────────────────────────────────────────────────────
   const handleOpenVideo = useCallback(async () => {
     const path = await window.api.openVideo()
     if (!path) return
@@ -44,16 +69,17 @@ export default function App() {
     setMarkIn(null)
     setMarkOut(null)
     setLoopSrc(null)
+    setClipRawPath(null)
     setErrorMsg(null)
+    setResultado(null)
     setAppState('loaded')
   }, [])
 
-  // ── Marcar I / O ────────────────────────────────────────────────────────────
+  // ── Marcar I / O ─────────────────────────────────────────────────────────────
   const handleMarkIn = useCallback(() => {
     if (!filePath) return
     setErrorMsg(null)
     setMarkIn(currentTime)
-    // Si ya hay un O pero ahora I quedó después, invalidar O
     if (markOut !== null && currentTime >= markOut) {
       setMarkOut(null)
       setAppState('loaded')
@@ -76,25 +102,23 @@ export default function App() {
     else setAppState('loaded')
   }, [filePath, currentTime, markIn])
 
-  // ── Recortar → bucle ────────────────────────────────────────────────────────
+  // ── Recortar → bucle ─────────────────────────────────────────────────────────
   const handleRecortar = useCallback(async () => {
     if (!filePath || markIn === null || markOut === null) return
     if (markOut <= markIn) {
       setErrorMsg('El punto O debe ser posterior al punto I')
       return
     }
-
     setErrorMsg(null)
     setAppState('cutting')
     setLoopSrc(null)
+    setClipRawPath(null)
+    setResultado(null)
 
     try {
-      const clipPath = await window.api.cutClip({
-        filePath,
-        startSec: markIn,
-        endSec: markOut,
-      })
-      setLoopSrc(toFileUrl(clipPath))
+      const rawPath = await window.api.cutClip({ filePath, startSec: markIn, endSec: markOut })
+      setClipRawPath(rawPath)
+      setLoopSrc(toFileUrl(rawPath))
       setAppState('looping')
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : String(err))
@@ -102,13 +126,50 @@ export default function App() {
     }
   }, [filePath, markIn, markOut])
 
-  // ── P: sincronizar al punto en vivo ─────────────────────────────────────────
+  // ── REVISIÓN → inferencia ─────────────────────────────────────────────────────
+  const handleRevision = useCallback(async () => {
+    if (!clipRawPath) return
+    setErrorMsg(null)
+    setAppState('reviewing')
+    playProcessing()
+
+    try {
+      const res = await window.api.runInference(clipRawPath)
+      // Mostrar clip anotado en el bucle si el backend lo generó
+      if (res.annotated_clip_path) {
+        setLoopSrc(toFileUrl(res.annotated_clip_path))
+      }
+      const r = { clase: res.clase, confianza: res.confianza, uke: res.uke, maniqui_png: res.maniqui_png, annotated_clip_path: res.annotated_clip_path }
+      setResultado(r)
+      playVerdict(res.clase)
+      window.api.openResultWindow(r)
+      setAppState('result')
+    } catch (err: unknown) {
+      // Volver al bucle sin perder el clip — solo mostrar el error
+      const msg = (err as { message?: string })?.message ?? String(err)
+      stopProcessing()
+      setErrorMsg(
+        msg.includes('fetch failed') || msg.includes('ECONNREFUSED')
+          ? 'Backend no disponible — inicia el servidor (run.bat)'
+          : msg
+      )
+      setAppState('looping')
+    }
+  }, [clipRawPath])
+
+  // ── Volver al bucle desde resultado ──────────────────────────────────────────
+  const handleVolver = useCallback(() => {
+    setResultado(null)
+    setAppState('looping')
+  }, [])
+
+  // ── P: sincronizar al punto en vivo ──────────────────────────────────────────
   const handlePresente = useCallback(() => {
     const livePos = liveVideoRef.current?.currentTime
     if (livePos != null) seekAbs(livePos)
   }, [seekAbs])
 
-  // ── Teclado ─────────────────────────────────────────────────────────────────
+  // ── Teclado ───────────────────────────────────────────────────────────────────
   useKeyboard({
     onMarkIn:     handleMarkIn,
     onMarkOut:    handleMarkOut,
@@ -121,14 +182,16 @@ export default function App() {
     onRecortar:   handleRecortar,
   })
 
-  // ── Valores derivados ────────────────────────────────────────────────────────
+  // ── Valores derivados ─────────────────────────────────────────────────────────
   const timelinePct = duration > 0 ? (currentTime / duration) * 100 : 0
   const livePct  = duration > 0 ? (liveTime / duration) * 100 : null
   const inPct    = markIn  != null && duration > 0 ? (markIn  / duration) * 100 : null
   const outPct   = markOut != null && duration > 0 ? (markOut / duration) * 100 : null
   const canCut   = appState === 'marked' || appState === 'looping'
-
   const videoSrc = filePath ? toFileUrl(filePath) : undefined
+
+  const claseColor = resultado ? (CLASE_COLOR[resultado.clase] ?? '#888') : '#888'
+  const claseLabel = resultado ? (CLASE_LABEL[resultado.clase] ?? resultado.clase) : ''
 
   return (
     <div className="app">
@@ -141,7 +204,6 @@ export default function App() {
       <div className="workspace">
         {/* ══ Panel izquierdo: video principal ══ */}
         <div className="panel-main">
-          {/* Video */}
           <div className="video-wrap">
             {videoSrc ? (
               <video
@@ -160,7 +222,6 @@ export default function App() {
             )}
           </div>
 
-          {/* Timeline */}
           <div
             className="timeline"
             onClick={(e) => {
@@ -169,26 +230,12 @@ export default function App() {
               seekAbs(((e.clientX - rect.left) / rect.width) * duration)
             }}
           >
-            {/* Segmento marcado */}
             {inPct != null && outPct != null && (
-              <div
-                className="seg-fill"
-                style={{ left: `${inPct}%`, width: `${Math.max(0, outPct - inPct)}%` }}
-              />
+              <div className="seg-fill" style={{ left: `${inPct}%`, width: `${Math.max(0, outPct - inPct)}%` }} />
             )}
-            {/* Marcador I */}
-            {inPct != null && (
-              <div className="marker marker-i" style={{ left: `${inPct}%` }} />
-            )}
-            {/* Marcador O */}
-            {outPct != null && (
-              <div className="marker marker-o" style={{ left: `${outPct}%` }} />
-            )}
-            {/* Marcador EN VIVO */}
-            {livePct != null && (
-              <div className="live-marker" style={{ left: `${livePct}%` }} />
-            )}
-            {/* Cabezal de edición */}
+            {inPct  != null && <div className="marker marker-i" style={{ left: `${inPct}%` }} />}
+            {outPct != null && <div className="marker marker-o" style={{ left: `${outPct}%` }} />}
+            {livePct != null && <div className="live-marker" style={{ left: `${livePct}%` }} />}
             <div className="playhead" style={{ left: `${timelinePct}%` }} />
           </div>
 
@@ -197,24 +244,21 @@ export default function App() {
             <span>{formatTime(duration)}</span>
           </div>
 
-          {/* Controles */}
           <div className="controls">
             {filePath && (
               <button className="btn-sm" onClick={handleOpenVideo}>Abrir video</button>
             )}
-
             <button
               className="btn-recortar"
               onClick={handleRecortar}
-              disabled={!canCut || appState === 'cutting'}
+              disabled={!canCut}
             >
-              {appState === 'cutting' ? 'Recortando...' : 'recortar'}
+              recortar
             </button>
           </div>
 
           {errorMsg && <div className="error-msg">{errorMsg}</div>}
 
-          {/* Atajos */}
           <div className="shortcuts">
             <span><kbd>I</kbd> Entrada</span>
             <span><kbd>O</kbd> Salida</span>
@@ -228,48 +272,84 @@ export default function App() {
 
         {/* ══ Panel derecho ══ */}
         <div className="panel-right">
-          {/* Continuación de la pelea en vivo */}
-          <div className="sub-panel">
-            <div className="sub-label">Continuacion de la pelea en vivo</div>
-            <div className="sub-video-wrap">
-              {videoSrc ? (
-                <video
-                  ref={liveVideoRef}
-                  src={videoSrc}
-                  className="sub-video"
-                  autoPlay
-                  muted
-                  loop
-                  onTimeUpdate={() => {
-                    if (liveVideoRef.current) setLiveTime(liveVideoRef.current.currentTime)
-                  }}
-                />
-              ) : (
-                <div className="sub-empty" />
-              )}
+
+          {/* ── Overlay: revisando / resultado (encima de los sub-paneles) ── */}
+          {appState === 'reviewing' && (
+            <div className="overlay-panel">
+              <div className="spinner" />
+              <span className="reviewing-label">Analizando...</span>
             </div>
+          )}
+
+          {appState === 'result' && resultado && (
+            <div style={{
+              padding: '12px 16px', display: 'flex', alignItems: 'center',
+              justifyContent: 'space-between', gap: 12,
+              borderBottom: `1px solid ${claseColor}44`
+            }}>
+              <div style={{ fontFamily: 'monospace', fontSize: 13 }}>
+                <span style={{ color: claseColor, fontWeight: 700 }}>{claseLabel}</span>
+                <span style={{ color: '#555', marginLeft: 10 }}>
+                  {(resultado.confianza * 100).toFixed(1)}% · uke: {resultado.uke}
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn-enviar" disabled title="Sprint 2">ENVIAR</button>
+                <button className="btn-volver" onClick={handleVolver}>volver</button>
+              </div>
+            </div>
+          )}
+
+          {/* ── Sub-paneles: siempre montados, ocultos durante overlay ── */}
+          <div style={{ display: appState === 'reviewing' ? 'none' : 'contents' }}>
+            <div className="sub-panel">
+              <div className="sub-label">Continuacion de la pelea en vivo</div>
+              <div className="sub-video-wrap">
+                {videoSrc ? (
+                  <video
+                    ref={liveVideoRef}
+                    src={videoSrc}
+                    className="sub-video"
+                    autoPlay
+                    muted
+                    loop
+                    onTimeUpdate={() => {
+                      if (liveVideoRef.current) setLiveTime(liveVideoRef.current.currentTime)
+                    }}
+                  />
+                ) : (
+                  <div className="sub-empty" />
+                )}
+              </div>
+            </div>
+
+            <div className="sub-panel">
+              <div className="sub-label">Clip Recortado BUCLE</div>
+              <div className="sub-video-wrap">
+                {loopSrc ? (
+                  <video
+                    key={loopSrc}
+                    src={loopSrc}
+                    className="sub-video"
+                    autoPlay
+                    loop
+                    muted={false}
+                  />
+                ) : (
+                  <div className="sub-empty">
+                    {appState === 'cutting' && <span className="cutting-hint">Recortando...</span>}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {loopSrc && (
+              <button className="btn-revision" onClick={handleRevision}>
+                REVISIÓN
+              </button>
+            )}
           </div>
 
-          {/* Clip Recortado BUCLE */}
-          <div className="sub-panel">
-            <div className="sub-label">Clip Recortado BUCLE</div>
-            <div className="sub-video-wrap">
-              {loopSrc ? (
-                <video
-                  key={loopSrc}
-                  src={loopSrc}
-                  className="sub-video"
-                  autoPlay
-                  loop
-                  muted={false}
-                />
-              ) : (
-                <div className="sub-empty">
-                  {appState === 'cutting' && <span className="cutting-hint">Recortando...</span>}
-                </div>
-              )}
-            </div>
-          </div>
         </div>
       </div>
     </div>
