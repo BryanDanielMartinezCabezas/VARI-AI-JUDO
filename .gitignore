@@ -25,18 +25,24 @@ operador-app/out/
 operador-app/dist/
 operador-app/.vite/
 
-# ── LosslessCut: solo conservamos ffmpeg/ffprobe y los JSON de locales ───────
+# ── LosslessCut: solo conservamos ffmpeg/ffprobe ─────────────────────────────
 Referencias/LossesCut/LosslessCut.exe
 Referencias/LossesCut/LosslessCut-win-x64.7z
 Referencias/LossesCut/resources/app.asar
 Referencias/LossesCut/resources/app_extracted/
 Referencias/LossesCut/resources/*.dll
+Referencias/LossesCut/resources/locales/
 Referencias/LossesCut/locales/
 Referencias/LossesCut/*.pak
 Referencias/LossesCut/*.dat
 Referencias/LossesCut/*.dll
-# repo clonado de referencia (demasiado grande, solo se usa localmente)
+Referencias/LossesCut/LICENSE*
+Referencias/LossesCut/LICENSES*
+Referencias/LossesCut/*.json
 Referencias/lossless-cut-src/
+
+# ── Docs y assets de diseño (no son código) ───────────────────────────────────
+Docs/
 
 # ── Archivos del sistema ──────────────────────────────────────────────────────
 .DS_Store
