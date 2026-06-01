@@ -10,7 +10,8 @@
     "start": "electron ."
   },
   "dependencies": {
-    "electron-updater": "^6.1.7"
+    "electron-updater": "^6.1.7",
+    "ts-ebml": "^3.0.2"
   },
   "devDependencies": {
     "@electron-toolkit/tsconfig": "^2.0.0",

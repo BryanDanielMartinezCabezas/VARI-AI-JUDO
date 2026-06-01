@@ -695,6 +695,29 @@ def _render_maniqui(vid_tensor: torch.Tensor, yolo_tensor: torch.Tensor,
             if pred_clase == 1:
                 act_display[9] *= 0.60
 
+        # Waza-ari: SOLO el costado dominante (cadera + rodilla + tobillo).
+        # Se pone todo a cero y se reescribe solo el costado ganador.
+        # Cabeza (15), columna (3,6,9), vientre (0) y el lado contrario → 0.
+        if pred_clase == 1:
+            # Joints por costado (cadera, rodilla, tobillo, pie, hombro)
+            _L = {1, 4, 7, 10, 16}   # izquierda
+            _R = {2, 5, 8, 11, 17}   # derecha
+            score_l = sum(act_display[j] for j in _L if j < len(act_display))
+            score_r = sum(act_display[j] for j in _R if j < len(act_display))
+            lado_ganador = _L if score_l >= score_r else _R
+            lado = "izquierdo" if score_l >= score_r else "derecho"
+            # Reset total — solo se activan los joints del costado ganador
+            nuevo = np.zeros(len(act_display), dtype=np.float32)
+            for j in lado_ganador:
+                if j < len(act_display):
+                    nuevo[j] = act_display[j] if act_display[j] > 0 else 0.6
+            act_display = nuevo
+            logs.append(f"Waza-ari costado {lado} (L={score_l:.2f} R={score_r:.2f})")
+
+        # Cabeza (15) y cuello (12) nunca se pintan — caídas al tatami solo
+        act_display[12] = 0.0
+        act_display[15] = 0.0
+
         logs.append(f"DECO: top_part={int(np.argmax(act_display))}, max={act_display.max():.2f}")
         png = _render_smplx(act_display)
         logs.append("Maniquí renderizado")

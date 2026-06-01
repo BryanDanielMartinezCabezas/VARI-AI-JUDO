@@ -50,6 +50,10 @@ export function stopProcessing() {
     clearTimeout(_processingTimer)
     _processingTimer = null
   }
+  if (_ctx && _ctx.state !== 'closed') {
+    _ctx.close()
+    _ctx = null
+  }
 }
 
 // Sonido por veredicto

@@ -1,10 +1,19 @@
 import { useCallback, useRef, useState } from 'react'
 import useVideo from './hooks/useVideo'
 import useKeyboard from './hooks/useKeyboard'
-import { playProcessing, stopProcessing, playVerdict } from './hooks/useSounds'
+import { playProcessing, stopProcessing } from './hooks/useSounds'
+import MenuScreen from './components/MenuScreen'
+import VivoConfigScreen from './components/VivoConfigScreen'
+import VivoScreen from './components/VivoScreen'
+import VivoManager from './components/VivoManager'
+import type { CameraDevice } from './hooks/useCameras'
 import './App.css'
 
-type AppState = 'idle' | 'loaded' | 'marked' | 'cutting' | 'looping' | 'reviewing' | 'result'
+type AppState =
+  | 'menu'
+  | 'vivo-config'
+  | 'vivo'
+  | 'idle' | 'loaded' | 'marked' | 'cutting' | 'looping' | 'reviewing' | 'result'
 
 interface InferenceResult {
   clase: string
@@ -48,7 +57,7 @@ function toFileUrl(filePath: string): string {
 }
 
 export default function App() {
-  const [appState, setAppState]     = useState<AppState>('idle')
+  const [appState, setAppState]     = useState<AppState>('menu')
   const [filePath, setFilePath]     = useState<string | null>(null)
   const [markIn, setMarkIn]         = useState<number | null>(null)
   const [markOut, setMarkOut]       = useState<number | null>(null)
@@ -58,6 +67,10 @@ export default function App() {
   const [liveTime, setLiveTime]     = useState<number>(0)
   const [resultado, setResultado]   = useState<InferenceResult | null>(null)
   const liveVideoRef                = useRef<HTMLVideoElement>(null)
+
+  // Modo VIVO
+  const [tatami,    setTatami]    = useState('TÁTAMI 1')
+  const [camSlots,  setCamSlots]  = useState<(CameraDevice | null)[]>(Array(6).fill(null))
 
   const { videoRef, currentTime, duration, seekAbs, seekRel, togglePlay, videoProps } = useVideo()
 
@@ -141,7 +154,6 @@ export default function App() {
       }
       const r = { clase: res.clase, confianza: res.confianza, uke: res.uke, maniqui_png: res.maniqui_png, annotated_clip_path: res.annotated_clip_path }
       setResultado(r)
-      playVerdict(res.clase)
       window.api.openResultWindow(r)
       setAppState('result')
     } catch (err: unknown) {
@@ -192,6 +204,29 @@ export default function App() {
 
   const claseColor = resultado ? (CLASE_COLOR[resultado.clase] ?? '#888') : '#888'
   const claseLabel = resultado ? (CLASE_LABEL[resultado.clase] ?? resultado.clase) : ''
+
+  // ── Pantallas de navegación ────────────────────────────────────────────────
+  if (appState === 'menu')
+    return <MenuScreen onDebug={() => setAppState('idle')} onVivo={() => setAppState('vivo-config')} />
+
+  if (appState === 'vivo-config')
+    return (
+      <VivoConfigScreen
+        tatami={tatami}
+        onTatami={setTatami}
+        onCrear={(slots) => { setCamSlots(slots); setAppState('vivo') }}
+        onVolver={() => setAppState('menu')}
+      />
+    )
+
+  if (appState === 'vivo')
+    return (
+      <VivoManager
+        slots={camSlots}
+        tatami={tatami}
+        onExit={() => setAppState('menu')}
+      />
+    )
 
   return (
     <div className="app">
