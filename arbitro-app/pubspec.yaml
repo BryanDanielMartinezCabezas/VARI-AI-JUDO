@@ -1,0 +1,28 @@
+name: arbitro_app
+description: App de árbitros para VAR-IA-JUDO
+
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  web_socket_channel: ^3.0.2
+  http: ^1.2.2
+  shared_preferences: ^2.3.3
+  media_kit: ^1.1.11
+  media_kit_video: ^1.2.4
+  media_kit_libs_windows_video: ^1.0.9
+  path_provider: ^2.1.5
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

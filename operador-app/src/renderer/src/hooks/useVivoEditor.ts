@@ -254,8 +254,9 @@ export function useVivoEditor(
 
   const handleVolver = useCallback(() => {
     setResultado(null); setLoopSrc(null); setClipPath(null)
-    setMarkIn(null); setMarkOut(null); setState('ready')
-  }, [])
+    setMarkIn(null); setMarkOut(null)
+    loadSnapshot(true)
+  }, [loadSnapshot])
 
   const handleBack = useCallback(() => { stopProcessing(); onBack() }, [onBack])
 

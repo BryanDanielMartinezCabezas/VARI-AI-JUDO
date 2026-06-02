@@ -1,6 +1,6 @@
 """
 VAR-IA-JUDO — Backend FastAPI
-H-01: endpoint de inferencia + WebSocket para árbitros (Sprint 1: stub de WebSocket)
+H-01: endpoint de inferencia + WebSocket para árbitros
 """
 
 import asyncio
@@ -8,9 +8,9 @@ import logging
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from pipeline import run_pipeline, PipelineResult
 
@@ -26,20 +26,26 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ── Conexiones WebSocket activas (árbitros) ──────────────────────────────────
-active_connections: list[WebSocket] = []
+# ── Configuración de tatamis ─────────────────────────────────────────────────
+TATAMIS = ["TATAMI_1", "TATAMI_2", "TATAMI_3"]
+
+# ── Conexiones WebSocket activas: websocket → nombre del árbitro ─────────────
+active_connections: dict[WebSocket, str] = {}
+
+# ── Votos por revisión: id → {accion: [nombres que votaron]} ────────────────
+revision_votes: dict[str, dict[str, list[str]]] = {}
 
 
 async def broadcast(payload: dict):
-    """Envía el veredicto a todos los árbitros conectados."""
+    """Envía el payload a todos los árbitros conectados."""
     dead = []
-    for ws in active_connections:
+    for ws in list(active_connections.keys()):
         try:
             await ws.send_json(payload)
         except Exception:
             dead.append(ws)
     for ws in dead:
-        active_connections.remove(ws)
+        active_connections.pop(ws, None)
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
@@ -47,6 +53,19 @@ async def broadcast(payload: dict):
 @app.get("/health")
 def health():
     return {"status": "ok", "version": "0.1.0"}
+
+
+@app.get("/tatamis")
+def get_tatamis():
+    return {"tatamis": TATAMIS}
+
+
+@app.get("/clips/{filename}")
+def get_clip(filename: str):
+    path = Path("tmp") / filename
+    if not path.exists() or not path.suffix == ".mp4":
+        raise HTTPException(status_code=404, detail="Clip no encontrado")
+    return FileResponse(path, media_type="video/mp4")
 
 
 @app.post("/inferencia")
@@ -59,6 +78,7 @@ async def inferencia(
 
     Respuesta:
         {
+          "tipo": "veredicto",
           "id": "uuid",
           "tatami": "TATAMI_1",
           "clase": "Ippon" | "Waza-ari" | "Sin Puntuacion",
@@ -70,58 +90,121 @@ async def inferencia(
     revision_id = str(uuid.uuid4())[:8]
     logger.info("[%s] Revisión recibida — tatami=%s archivo=%s", revision_id, tatami, clip.filename)
 
-    # Guardar clip temporal
     tmp_dir = Path("tmp")
     tmp_dir.mkdir(exist_ok=True)
-    tmp_path = tmp_dir / f"{revision_id}_{clip.filename}"
+    # Guardar clip crudo con nombre fijo — se sirve al árbitro sin overlays
+    raw_path = tmp_dir / f"{revision_id}_raw.mp4"
 
     try:
         content = await clip.read()
-        tmp_path.write_bytes(content)
-        logger.info("[%s] Clip guardado en %s (%d bytes)", revision_id, tmp_path, len(content))
+        raw_path.write_bytes(content)
+        logger.info("[%s] Clip guardado en %s (%d bytes)", revision_id, raw_path, len(content))
 
         result: PipelineResult = await asyncio.get_event_loop().run_in_executor(
-            None, run_pipeline, str(tmp_path), revision_id
+            None, run_pipeline, str(raw_path), revision_id
         )
 
         veredicto = {
+            "tipo": "veredicto",
             "id": revision_id,
             "tatami": tatami,
             "clase": result.clase,
             "confianza": round(result.confianza, 4),
             "uke": result.uke,
             "maniqui_png": result.maniqui_png,
-            "annotated_clip_path": result.annotated_clip_path,
+            "clip_url": f"/clips/{revision_id}_raw.mp4",
             "logs": result.logs,
         }
 
+        revision_votes[revision_id] = {
+            "aceptar": [],
+            "rechazar": [],
+            "otra_vista": [],
+        }
+
         logger.info("[%s] Veredicto: %s (%.1f%%) uke=%s", revision_id, result.clase, result.confianza * 100, result.uke)
-
-        # Broadcast a árbitros conectados
         await broadcast(veredicto)
-
         return JSONResponse(content=veredicto)
 
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink()
+    except Exception:
+        if raw_path.exists():
+            raw_path.unlink()
+        raise
 
 
 @app.websocket("/ws/arbitro/{nombre}")
 async def ws_arbitro(websocket: WebSocket, nombre: str):
-    """Canal WebSocket para árbitros — reciben veredictos en tiempo real."""
+    """Canal WebSocket para árbitros — reciben veredictos y envían votos."""
     await websocket.accept()
-    active_connections.append(websocket)
+    active_connections[websocket] = nombre
     logger.info("Árbitro conectado: %s (total=%d)", nombre, len(active_connections))
+
     try:
         while True:
-            # Mantener conexión viva; los árbitros reciben via broadcast
-            data = await websocket.receive_text()
-            # Sprint 2: procesar votos de árbitros aquí
-            logger.debug("Mensaje de árbitro %s: %s", nombre, data)
+            data = await websocket.receive_json()
+            tipo = data.get("tipo", "")
+
+            if tipo == "solicitar_revision":
+                descripcion = data.get("descripcion", "")
+                tatami = data.get("tatami", "TATAMI_1")
+                notif = {
+                    "tipo": "notificacion",
+                    "mensaje": f"{nombre} ha solicitado una revisión",
+                    "nombre": nombre,
+                    "descripcion": descripcion,
+                    "tatami": tatami,
+                }
+                logger.info("[solicitar_revision] %s — %s", nombre, descripcion)
+                await broadcast(notif)
+
+            elif tipo == "voto":
+                revision_id = data.get("id", "")
+                accion = data.get("accion", "")
+
+                if revision_id not in revision_votes:
+                    continue
+                votes = revision_votes[revision_id]
+                if accion not in votes:
+                    continue
+
+                # Un árbitro solo vota una vez por revisión
+                ya_voto = any(nombre in lista for lista in votes.values())
+                if ya_voto:
+                    continue
+
+                votes[accion].append(nombre)
+
+                total = len(active_connections)
+                mayoria = len(votes[accion]) > total / 2
+
+                resultado = {
+                    "tipo": "resultado_voto",
+                    "id": revision_id,
+                    "accion": accion,
+                    "nombre": nombre,
+                    "votos": {k: len(v) for k, v in votes.items()},
+                    "mayoria": mayoria,
+                }
+                await broadcast(resultado)
+
+                if mayoria:
+                    logger.info("[voto] Mayoría: %s → %s", revision_id, accion)
+                    revision_votes.pop(revision_id, None)
+
+            elif tipo == "cancelar_revision":
+                await broadcast({
+                    "tipo": "cancelar_revision",
+                    "nombre": nombre,
+                    "tatami": data.get("tatami", ""),
+                })
+                logger.info("[cancelar_revision] %s", nombre)
+
     except WebSocketDisconnect:
-        active_connections.remove(websocket)
+        active_connections.pop(websocket, None)
         logger.info("Árbitro desconectado: %s (total=%d)", nombre, len(active_connections))
+    except Exception as e:
+        active_connections.pop(websocket, None)
+        logger.error("Error en WS de %s: %s", nombre, e)
 
 
 if __name__ == "__main__":
