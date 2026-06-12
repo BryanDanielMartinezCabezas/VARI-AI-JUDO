@@ -52,6 +52,17 @@ export class RollingRecorder {
 
   subscribe(cb: ChunkCallback)   { this.subs.add(cb) }
   unsubscribe(cb: ChunkCallback) { this.subs.delete(cb) }
+
+  /**
+   * Re-emite sincrónicamente todos los chunks ya grabados y suscribe para
+   * los siguientes (sin ventana de pérdida — JS es single-thread).
+   * Devuelve la función de desuscripción. Usado por MseStreamer.
+   */
+  attach(cb: ChunkCallback): () => void {
+    this.chunks.forEach(cb)
+    this.subs.add(cb)
+    return () => this.subs.delete(cb)
+  }
   get chunkCount(): number { return this.chunks.length }
   /** Segundos grabados — basado en tiempo real, no en conteo de chunks.
    *  Con H.264 MP4, chunks.length no crece cada segundo por el flush de requestData. */

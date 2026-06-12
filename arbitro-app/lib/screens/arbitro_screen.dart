@@ -287,16 +287,17 @@ class _ArbitroScreenState extends State<ArbitroScreen> {
     final serverIp = _ws.serverIp ?? 'localhost';
     return Row(
       children: [
-        // Clip de video anotado
+        // Clip de video: pestañas CRUDO / ANÁLISIS IA
         if (v.clipUrl != null)
           Expanded(
             flex: 3,
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: _ClipWidget(
-                    url: 'http://$serverIp:8000${v.clipUrl!}'),
+              child: _ClipWidget(
+                rawUrl: 'http://$serverIp:8000${v.clipUrl!}',
+                annotatedUrl: v.annotatedUrl != null
+                    ? 'http://$serverIp:8000${v.annotatedUrl!}'
+                    : null,
               ),
             ),
           ),
@@ -514,9 +515,12 @@ class _ManiquiWidget extends StatelessWidget {
   }
 }
 
+/// Reproductor con dos vistas: video crudo (default — lo que el árbitro
+/// necesita para juzgar) y análisis IA con skeleton + UKE/TORI (demostrativo).
 class _ClipWidget extends StatefulWidget {
-  final String url;
-  const _ClipWidget({required this.url});
+  final String rawUrl;
+  final String? annotatedUrl;
+  const _ClipWidget({required this.rawUrl, this.annotatedUrl});
 
   @override
   State<_ClipWidget> createState() => _ClipWidgetState();
@@ -525,6 +529,7 @@ class _ClipWidget extends StatefulWidget {
 class _ClipWidgetState extends State<_ClipWidget> {
   late final Player _player;
   late final VideoController _controller;
+  bool _showAnnotated = false;
 
   @override
   void initState() {
@@ -532,7 +537,13 @@ class _ClipWidgetState extends State<_ClipWidget> {
     _player = Player();
     _controller = VideoController(_player);
     _player.setPlaylistMode(PlaylistMode.loop);
-    _player.open(Media(widget.url));
+    _player.open(Media(widget.rawUrl));
+  }
+
+  void _switchView(bool annotated) {
+    if (_showAnnotated == annotated || widget.annotatedUrl == null) return;
+    setState(() => _showAnnotated = annotated);
+    _player.open(Media(annotated ? widget.annotatedUrl! : widget.rawUrl));
   }
 
   @override
@@ -543,9 +554,44 @@ class _ClipWidgetState extends State<_ClipWidget> {
 
   @override
   Widget build(BuildContext context) {
-    return Video(
-      controller: _controller,
-      controls: NoVideoControls,
-    );
+    final theme = Theme.of(context);
+    return Column(children: [
+      if (widget.annotatedUrl != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(
+                  value: false,
+                  label: Text('VIDEO CRUDO'),
+                  icon: Icon(Icons.videocam)),
+              ButtonSegment(
+                  value: true,
+                  label: Text('ANÁLISIS IA'),
+                  icon: Icon(Icons.polyline)),
+            ],
+            selected: {_showAnnotated},
+            onSelectionChanged: (s) => _switchView(s.first),
+            style: SegmentedButton.styleFrom(
+              selectedBackgroundColor:
+                  theme.colorScheme.primary.withOpacity(0.25),
+              selectedForegroundColor: theme.colorScheme.primary,
+              foregroundColor: Colors.white60,
+              side: BorderSide(color: Colors.white.withOpacity(0.15)),
+              textStyle: const TextStyle(
+                  fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 1),
+            ),
+          ),
+        ),
+      Expanded(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Video(
+            controller: _controller,
+            controls: NoVideoControls,
+          ),
+        ),
+      ),
+    ]);
   }
 }

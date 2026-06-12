@@ -30,19 +30,27 @@ function beep(ctx: AudioContext, freq: number, startTime: number,
   osc.stop(startTime + duration)
 }
 
-// Secuencia de beeps ascendentes en bucle durante el análisis
-function _playProcessingSequence() {
-  const ctx    = getCtx()
-  const now    = ctx.currentTime
-  const freqs  = [440, 494, 523, 587, 659, 698, 784, 880]
-  const step   = 0.07
-  freqs.forEach((f, i) => beep(ctx, f, now + i * step, step * 0.8, 0.10, 'square'))
-  _processingTimer = setTimeout(_playProcessingSequence, freqs.length * step * 1000 + 200)
+// Ping suave tipo sonar en bucle durante el análisis.
+// Los tonos se agendan sobre el reloj de audio (_nextPing) — el setTimeout solo
+// dispara la planificación, así el lag de CPU durante la inferencia no
+// distorsiona ni encima los beeps.
+const PING_LOOP_SECS = 1.6
+let _nextPing = 0
+
+function _scheduleProcessingPing() {
+  const ctx = getCtx()
+  if (_nextPing < ctx.currentTime) _nextPing = ctx.currentTime + 0.05
+  beep(ctx, 660, _nextPing,        0.12, 0.06, 'sine')
+  beep(ctx, 880, _nextPing + 0.18, 0.10, 0.04, 'sine')
+  _nextPing += PING_LOOP_SECS
+  const waitMs = Math.max(100, (_nextPing - ctx.currentTime - 0.4) * 1000)
+  _processingTimer = setTimeout(_scheduleProcessingPing, waitMs)
 }
 
 export function playProcessing() {
   stopProcessing()
-  _playProcessingSequence()
+  _nextPing = 0
+  _scheduleProcessingPing()
 }
 
 export function stopProcessing() {

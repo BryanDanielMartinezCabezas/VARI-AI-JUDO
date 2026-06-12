@@ -7,6 +7,8 @@ import './ipc/dialog'
 import './ipc/ffmpeg'
 import './ipc/inferencia'
 import './ipc/resultWindow'
+import './ipc/arbitroWs'
+import './ipc/intro'
 
 app.whenReady().then(() => {
   buildMenu()

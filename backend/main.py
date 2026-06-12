@@ -48,6 +48,24 @@ async def broadcast(payload: dict):
         active_connections.pop(ws, None)
 
 
+# ── Warmup: cargar modelos al arrancar, no en la primera petición ────────────
+
+def _warmup_models():
+    try:
+        from pipeline import _load_models
+        logger.info("Warmup: cargando modelos de IA en background...")
+        _load_models()
+        logger.info("Warmup: modelos listos ✔ — primera inferencia será rápida")
+    except Exception as e:
+        logger.error("Warmup falló (los modelos cargarán en la primera petición): %s", e)
+
+
+@app.on_event("startup")
+async def warmup():
+    # En executor para no bloquear el arranque del servidor (~20-30 s de carga)
+    asyncio.get_event_loop().run_in_executor(None, _warmup_models)
+
+
 # ── Endpoints ────────────────────────────────────────────────────────────────
 
 @app.get("/health")
@@ -113,6 +131,12 @@ async def inferencia(
             "uke": result.uke,
             "maniqui_png": result.maniqui_png,
             "clip_url": f"/clips/{revision_id}_raw.mp4",
+            # URL para tablets de árbitros (vía HTTP en la red local)
+            "annotated_url": f"/clips/{revision_id}_annotated.mp4"
+                if result.annotated_clip_path else None,
+            # Path absoluto: el operador corre en la misma máquina y lo abre con file://
+            "annotated_clip_path": str(Path(result.annotated_clip_path).resolve())
+                if result.annotated_clip_path else None,
             "logs": result.logs,
         }
 

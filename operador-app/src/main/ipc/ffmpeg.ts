@@ -56,7 +56,9 @@ ipcMain.handle('vivo:saveRaw', async (_e, buffer: ArrayBuffer) => {
   return outPath
 })
 
-// ── Guardar WebM → H.264 MP4 seekable ────────────────────────────────────────
+// ── Guardar blob → archivo seekable (remux -c copy, sin re-encode) ───────────
+// El WebM de MediaRecorder no trae Cues ni duración; el remux los agrega en
+// ~0.1s. Re-encodear a H.264 tomaba segundos por refresh y congelaba el VIVO.
 ipcMain.handle('vivo:saveBlob', async (_e, buffer: ArrayBuffer) => {
   await mkdir(TMP_DIR, { recursive: true })
 
@@ -66,20 +68,20 @@ ipcMain.handle('vivo:saveBlob', async (_e, buffer: ArrayBuffer) => {
 
   const rawExt  = isMP4 ? '.mp4' : '.webm'
   const rawPath = join(TMP_DIR, `vivo_raw_${ts}${rawExt}`)
-  const outPath = join(TMP_DIR, `vivo_${ts}.mp4`)
+  const outPath = join(TMP_DIR, `vivo_${ts}${rawExt}`)
   writeFileSync(rawPath, bytes)
 
-  const codecArgs = isMP4
-    ? ['-c:v', 'copy']
-    : ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28']
+  const muxArgs = isMP4
+    ? ['-c:v', 'copy', '-an', '-movflags', '+faststart']
+    : ['-c:v', 'copy', '-an']
 
   await new Promise<void>((resolve, reject) => {
-    const proc = spawn(ffmpegBin(), ['-y', '-i', rawPath, ...codecArgs, '-an', '-movflags', '+faststart', outPath])
+    const proc = spawn(ffmpegBin(), ['-y', '-i', rawPath, ...muxArgs, outPath])
     const errs: string[] = []
     proc.stderr.on('data', (d: Buffer) => errs.push(d.toString()))
     proc.on('close', code => {
       try { unlinkSync(rawPath) } catch { /**/ }
-      code === 0 ? resolve() : reject(new Error(`ffmpeg H.264 error ${code}: ${errs.slice(-3).join('')}`))
+      code === 0 ? resolve() : reject(new Error(`ffmpeg remux error ${code}: ${errs.slice(-3).join('')}`))
     })
     proc.on('error', err => reject(new Error(`ffmpeg no encontrado: ${err.message}`)))
   })

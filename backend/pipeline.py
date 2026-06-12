@@ -486,7 +486,10 @@ def _annotate_clip(frames_crop: list, indices: list[int],
             "-s", f"{_ANN_SIZE}x{_ANN_SIZE}",
             "-pix_fmt", "bgr24", "-r", "25",
             "-i", "pipe:0",
+            # +faststart: moov al inicio — sin esto mpv (app árbitro) no puede
+            # reproducir por HTTP porque /clips no soporta Range requests
             "-vcodec", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
+            "-movflags", "+faststart",
             out_path,
         ], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
 

@@ -27,12 +27,11 @@ function LoadingScreen({ msg }: { msg: string }) {
 
 interface Props {
   bufferVideoRef:     RefObject<HTMLVideoElement>
-  stream:             MediaStream | null
-  isRefreshing:       boolean
   state:              string
   loadingMsg:         string
   currentTime:        number
   duration:           number
+  bufferStart:        number
   bufferSecs:         number
   markIn:             number | null
   markOut:            number | null
@@ -43,15 +42,17 @@ interface Props {
 }
 
 export default function BufferPanel({
-  bufferVideoRef, stream, isRefreshing, state, loadingMsg,
-  currentTime, duration, bufferSecs,
+  bufferVideoRef, state, loadingMsg,
+  currentTime, duration, bufferStart, bufferSecs,
   markIn, markOut, canCut, errorMsg,
   onRecortar, onTimelineClick,
 }: Props) {
-  const dur         = duration || 0.001
-  const timelinePct = Math.min((currentTime / dur) * 100, 100)
-  const inPct       = markIn  !== null ? (markIn  / dur) * 100 : null
-  const outPct      = markOut !== null ? (markOut / dur) * 100 : null
+  // El timeline arranca en bufferStart (>0 tras la evicción del buffer a 20 min)
+  const span        = Math.max(duration - bufferStart, 0.001)
+  const pct         = (t: number) => Math.max(0, Math.min(((t - bufferStart) / span) * 100, 100))
+  const timelinePct = pct(currentTime)
+  const inPct       = markIn  !== null ? pct(markIn)  : null
+  const outPct      = markOut !== null ? pct(markOut) : null
 
   return (
     <div className="panel-main">
@@ -62,23 +63,6 @@ export default function BufferPanel({
           style={{ display: state === 'loading' ? 'none' : 'block' }}
         />
         {state === 'loading' && <LoadingScreen msg={loadingMsg} />}
-
-        {/* Overlay live feed durante el re-encode de silentRefresh (~1s) */}
-        {isRefreshing && state === 'ready' && (
-          <div style={{ position: 'absolute', inset: 0 }}>
-            <video
-              autoPlay muted playsInline
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              ref={el => { if (el && stream) el.srcObject = stream }}
-            />
-            <div style={{
-              position: 'absolute', bottom: 6, right: 8,
-              fontSize: 9, color: '#ffffff66', fontFamily: 'monospace', letterSpacing: 2,
-            }}>
-              ↻
-            </div>
-          </div>
-        )}
       </div>
 
       <div className="timeline" onClick={onTimelineClick}>

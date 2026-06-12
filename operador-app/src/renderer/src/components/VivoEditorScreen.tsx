@@ -14,7 +14,7 @@ interface Props {
 }
 
 export default function VivoEditorScreen({ camera, stream, recorder, tatami, onBack }: Props) {
-  const ed = useVivoEditor(recorder, stream, onBack)
+  const ed = useVivoEditor(recorder, stream, onBack, tatami)
 
   return (
     <div className="app">
@@ -44,12 +44,11 @@ export default function VivoEditorScreen({ camera, stream, recorder, tatami, onB
       <div className="workspace">
         <BufferPanel
           bufferVideoRef={ed.bufferVideoRef}
-          stream={stream}
-          isRefreshing={ed.isRefreshing}
           state={ed.state}
           loadingMsg={ed.loadingMsg}
           currentTime={ed.currentTime}
           duration={ed.duration}
+          bufferStart={ed.bufferStart}
           bufferSecs={ed.bufferSecs}
           markIn={ed.markIn}
           markOut={ed.markOut}

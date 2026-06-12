@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import useVideo from './hooks/useVideo'
 import useKeyboard from './hooks/useKeyboard'
 import { playProcessing, stopProcessing } from './hooks/useSounds'
@@ -74,6 +74,16 @@ export default function App() {
 
   const { videoRef, currentTime, duration, seekAbs, seekRel, togglePlay, videoProps } = useVideo()
 
+  // ── *: video de presentación de los judocas a pantalla completa ─────────────
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement) return
+      if (e.key === '*') window.api.playIntro()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   // ── Cargar video ─────────────────────────────────────────────────────────────
   const handleOpenVideo = useCallback(async () => {
     const path = await window.api.openVideo()
@@ -145,14 +155,18 @@ export default function App() {
     setErrorMsg(null)
     setAppState('reviewing')
     playProcessing()
+    window.api.openAnalyzingWindow()
 
     try {
       const res = await window.api.runInference(clipRawPath)
-      // Mostrar clip anotado en el bucle si el backend lo generó
-      if (res.annotated_clip_path) {
-        setLoopSrc(toFileUrl(res.annotated_clip_path))
+      // El bucle del operador se queda en crudo — la vista IA va en la
+      // ventana de resultado con pestañas CRUDO / ANÁLISIS IA
+      const r = {
+        clase: res.clase, confianza: res.confianza, uke: res.uke,
+        maniqui_png: res.maniqui_png, annotated_clip_path: res.annotated_clip_path,
+        raw_clip_path: clipRawPath,
       }
-      const r = { clase: res.clase, confianza: res.confianza, uke: res.uke, maniqui_png: res.maniqui_png, annotated_clip_path: res.annotated_clip_path }
+      stopProcessing()
       setResultado(r)
       window.api.openResultWindow(r)
       setAppState('result')
@@ -160,6 +174,7 @@ export default function App() {
       // Volver al bucle sin perder el clip — solo mostrar el error
       const msg = (err as { message?: string })?.message ?? String(err)
       stopProcessing()
+      window.api.closeResultWindow()
       setErrorMsg(
         msg.includes('fetch failed') || msg.includes('ECONNREFUSED')
           ? 'Backend no disponible — inicia el servidor (run.bat)'
@@ -308,14 +323,6 @@ export default function App() {
         {/* ══ Panel derecho ══ */}
         <div className="panel-right">
 
-          {/* ── Overlay: revisando / resultado (encima de los sub-paneles) ── */}
-          {appState === 'reviewing' && (
-            <div className="overlay-panel">
-              <div className="spinner" />
-              <span className="reviewing-label">Analizando...</span>
-            </div>
-          )}
-
           {appState === 'result' && resultado && (
             <div style={{
               padding: '12px 16px', display: 'flex', alignItems: 'center',
@@ -335,8 +342,9 @@ export default function App() {
             </div>
           )}
 
-          {/* ── Sub-paneles: siempre montados, ocultos durante overlay ── */}
-          <div style={{ display: appState === 'reviewing' ? 'none' : 'contents' }}>
+          {/* ── Sub-paneles: siempre visibles — el operador debe seguir viendo
+               la pelea en vivo y el clip aun durante el análisis ── */}
+          <div style={{ display: 'contents' }}>
             <div className="sub-panel">
               <div className="sub-label">Continuacion de la pelea en vivo</div>
               <div className="sub-video-wrap">
@@ -378,10 +386,17 @@ export default function App() {
               </div>
             </div>
 
-            {loopSrc && (
+            {loopSrc && appState !== 'reviewing' && (
               <button className="btn-revision" onClick={handleRevision}>
                 REVISIÓN
               </button>
+            )}
+
+            {appState === 'reviewing' && (
+              <div className="analyzing-bar">
+                <div className="spinner spinner-sm" />
+                <span className="reviewing-label">Analizando...</span>
+              </div>
             )}
           </div>
 

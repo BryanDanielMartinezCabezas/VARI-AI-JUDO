@@ -380,6 +380,28 @@ body, html, #root {
   text-transform: uppercase;
 }
 
+/* Barra compacta de análisis — ocupa el lugar del botón REVISIÓN */
+.analyzing-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: calc(100% - 20px);
+  margin: 10px;
+  padding: 13px;
+  border: 1px solid #1a1a35;
+  border-radius: 6px;
+  background: rgba(230,57,70,0.04);
+  flex-shrink: 0;
+}
+
+.spinner-sm {
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
+  box-shadow: none;
+}
+
 /* ── Resultado en panel derecho ── */
 .resultado-label  { font-size: 10px; letter-spacing: 4px; color: #333; }
 .resultado-card   { width: 100%; border: 2px solid; border-radius: 12px; padding: 24px 16px; text-align: center; background: #0a0a14; }
